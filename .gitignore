@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# hand model: downloaded automatically on the first run (about 8 MB)
+tracker/hand_landmarker.task
+tracker/*.part
+
+# outputs of your own runs
+tracker/desk_test_results/
+tracker/*.csv
+
+# ROS build output
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
