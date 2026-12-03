@@ -26,8 +26,22 @@ if ! command -v docker >/dev/null; then
     sudo apt install -y docker.io x11-xserver-utils
     sudo usermod -aG docker "$USER"          # docker without sudo, after you log out and back in
 fi
+docker_up() { docker info >/dev/null 2>&1 || sudo docker info >/dev/null 2>&1; }
+if ! docker_up; then                         # e.g. WSL, where nothing starts Docker by itself
+    step "Starting Docker"
+    sudo systemctl start docker 2>/dev/null || sudo service docker start
+    for _ in 1 2 3 4 5 6 7 8 9 10; do docker_up && break; sleep 1; done
+    docker_up || fail "Docker won't start. Try: sudo service docker start"
+fi
 DOCKER=(docker)
 docker info >/dev/null 2>&1 || DOCKER=(sudo docker)
+
+# WSL (Linux inside Windows): hand_pose.py on Windows reaches ROS here at 127.0.0.1 only in mirrored mode
+WSL_MODE=""
+if grep -qi microsoft /proc/version 2>/dev/null; then
+    WSL_MODE="$(wslinfo --networking-mode 2>/dev/null || true)"
+    [[ -z "$WSL_MODE" ]] && { ip link show loopback0 >/dev/null 2>&1 && WSL_MODE=mirrored || WSL_MODE=nat; }
+fi
 
 if ! "${DOCKER[@]}" image inspect "$IMAGE" >/dev/null 2>&1; then
     step "Downloading the course ROS 2 image (several GB, only the first time)"
@@ -51,7 +65,16 @@ if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
 fi
 
 step "Done"
-echo "This laptop's IP address(es): $(hostname -I)"
+if [[ -n "$WSL_MODE" ]]; then
+    echo "WSL: on Windows, hand_pose.py and fake_hand.py send to 127.0.0.1:5005 by default - no --udp needed."
+    if [[ "$WSL_MODE" != mirrored ]]; then
+        printf '\033[1;33m%s\033[0m\n' "WSL networking is '$WSL_MODE', so Windows can't reach ROS here yet. Turn on mirrored mode:" \
+            "  1. Put these two lines in C:\\Users\\<you>\\.wslconfig :   [wsl2]   and   networkingMode=mirrored" \
+            "  2. In PowerShell: wsl --shutdown     then open Ubuntu again."
+    fi
+else
+    echo "This computer's IP address(es): $(hostname -I)"
+fi
 echo
 echo "Each terminal you need:   bash $REPO/container.sh"
 echo "then inside it:           source install/setup.bash"
@@ -60,5 +83,5 @@ echo "  terminal 2:  ros2 run hand_teleop fake_hand      (test motion, no camera
 echo "  terminal 3:  ros2 topic echo /hand/engaged"
 if ! id -nG | grep -qw docker; then
     echo
-    echo "Log out and back in once, so Docker works without sudo."
+    echo "Log out and back in once, so Docker works without sudo (WSL: close Ubuntu and open it again)."
 fi

@@ -72,6 +72,19 @@ ros2 run hand_teleop fake_hand       # terminal 2: made-up hand motion, to test 
 ros2 topic echo /hand/engaged        # terminal 3: watch it engage and disengage
 ```
 
+**WSL (Linux inside Windows), on the same PC as the cameras:** the tracker runs on Windows and ROS runs in
+WSL, and they talk over `127.0.0.1`. That needs WSL's mirrored networking (Windows 11 22H2 or newer): put
+these two lines in `C:\Users\<you>\.wslconfig`, then run `wsl --shutdown` in PowerShell and reopen Ubuntu.
+
+```
+[wsl2]
+networkingMode=mirrored
+```
+
+Then follow the Linux laptop steps above inside Ubuntu. On Windows, `hand_pose.py` needs no `--udp`.
+To check the link before installing anything else: run `python3 tracker/listen_udp.py` in Ubuntu and
+`python fake_hand.py` on Windows; the messages should print in Ubuntu.
+
 **Class VM or lab PC** (Docker and the image are already there): clone into `~/workspaces` the same way,
 then in your lab container:
 
