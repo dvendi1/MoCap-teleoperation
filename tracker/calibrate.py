@@ -163,7 +163,8 @@ def run(sources, square_mm):
     for name, src in zip(NAMES, sources):
         print(f"Opening {name} camera ({src})...")
         readers.append(CameraReader(name, src))
-    size = (readers[0].width, readers[0].height)
+    sizes = [(r.width, r.height) for r in readers]     # each camera's own picture size (they can differ)
+    size = sizes[0]
     views = [[], []]                  # per-camera views
     pairs = []                        # views where both saw the board
     prev = [None, None]               # previous frame's detection, for the "is it steady" test
@@ -251,8 +252,8 @@ def run(sources, square_mm):
                 try:
                     message = "Calculating... (this can take a few seconds)"
                     print(message)
-                    K1, D1, rms1 = calibrate_intrinsics(finder, views[0], size)
-                    K2, D2, rms2 = calibrate_intrinsics(finder, views[1], size)
+                    K1, D1, rms1 = calibrate_intrinsics(finder, views[0], sizes[0])
+                    K2, D2, rms2 = calibrate_intrinsics(finder, views[1], sizes[1])
                     R, T, rms_s, n_used = calibrate_stereo(finder, pairs, K1, D1, K2, D2, size)
                     result = (K1, D1, K2, D2, R, T, dict(rms_top=rms1, rms_side=rms2, rms_stereo=rms_s,
                                                          views_top=len(views[0]), views_side=len(views[1]),
@@ -273,7 +274,7 @@ def run(sources, square_mm):
                     continue
                 i = 0 if 0 in cand else cand[0]
                 (R1, t1), (R2, t2), err = world_from_origin_view(finder, dets[i], (K1, K2)[i], (D1, D2)[i], i, R, T)
-                save(sources, size, square_mm, K1, D1, K2, D2, R1, t1, R2, t2, report, err)
+                save(sources, sizes, square_mm, K1, D1, K2, D2, R1, t1, R2, t2, report, err)
                 p1, p2 = camera_position(R1, t1), camera_position(R2, t2)
                 message = (f"Saved. TOP camera at x {p1[0]:.0f} y {p1[1]:.0f} z {p1[2]:.0f} mm,  "
                            f"SIDE at x {p2[0]:.0f} y {p2[1]:.0f} z {p2[2]:.0f} mm")
@@ -286,15 +287,15 @@ def run(sources, square_mm):
         cv2.destroyAllWindows()
 
 
-def save(sources, size, square_mm, K1, D1, K2, D2, R1, t1, R2, t2, report, origin_err):
-    def cam(src, K, D, R, t, rms):
-        return {"source": src, "K": K.tolist(), "D": D.ravel().tolist(), "R": R.tolist(),
-                "t": t.tolist(), "lens_fit_error_px": rms}
+def save(sources, sizes, square_mm, K1, D1, K2, D2, R1, t1, R2, t2, report, origin_err):
+    def cam(src, size, K, D, R, t, rms):
+        return {"source": src, "image_size": list(size), "K": K.tolist(), "D": D.ravel().tolist(),
+                "R": R.tolist(), "t": t.tolist(), "lens_fit_error_px": rms}
     data = {"created": datetime.now().isoformat(timespec="seconds"),
-            "units": "mm", "image_size": list(size), "square_mm": square_mm,
+            "units": "mm", "image_size": list(sizes[0]), "square_mm": square_mm,
             "frame": "x right, y away from you, z up; origin on the desk at the board centre",
-            "TOP": cam(sources[0], K1, D1, R1, t1, report["rms_top"]),
-            "SIDE": cam(sources[1], K2, D2, R2, t2, report["rms_side"]),
+            "TOP": cam(sources[0], sizes[0], K1, D1, R1, t1, report["rms_top"]),
+            "SIDE": cam(sources[1], sizes[1], K2, D2, R2, t2, report["rms_side"]),
             "stereo_error_px": report["rms_stereo"], "origin_error_px": origin_err,
             "views": {k: v for k, v in report.items() if k.startswith("views")}}
     CALIB_FILE.write_text(json.dumps(data, indent=2))

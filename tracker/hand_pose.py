@@ -139,7 +139,8 @@ class Calibration:
             c = d[name]
             K, D = np.array(c["K"]), np.array(c["D"])
             R, t = np.array(c["R"]), np.array(c["t"]).reshape(3, 1)
-            self.cams.append(dict(name=name, source=c["source"], K=K, D=D, R=R, t=t, P=K @ np.hstack([R, t])))
+            self.cams.append(dict(name=name, source=c["source"], K=K, D=D, R=R, t=t, P=K @ np.hstack([R, t]),
+                                  size=tuple(c.get("image_size", d["image_size"]))))   # older files: one size
 
     def triangulate(self, uv_top, uv_side):
         """uv_*: Nx2 pixel coordinates. Returns Nx3 points (mm, rig frame) and Nx1 reprojection error (px)."""
@@ -421,9 +422,10 @@ def run(args):
     sources = [args.top if args.top is not None else calib.cams[0]["source"],
                args.side if args.side is not None else calib.cams[1]["source"]]
     readers = [CameraReader(n, s) for n, s in zip(("TOP", "SIDE"), sources)]
-    for r in readers:
-        if (r.width, r.height) != calib.size:
-            print(f"Warning: {r.name} camera gives {r.width}x{r.height}, calibration was {calib.size}.")
+    for r, cam in zip(readers, calib.cams):
+        if (r.width, r.height) != cam["size"]:
+            print(f"WARNING: the {r.name} camera gives {r.width}x{r.height} pictures but was calibrated at "
+                  f"{cam['size'][0]}x{cam['size'][1]}. Tracking will be wrong: recalibrate, or check the camera numbers.")
     model = get_model()
     landmarkers = [make_landmarker(model) for _ in readers]      # one hand finder per camera
     tracker = PoseTracker(args.frame)

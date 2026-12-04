@@ -55,5 +55,5 @@ for name, Rr, tt, c in (("TOP", R1, t1, cams[0]), ("SIDE", R2, t2, cams[1])):
     print(f"{name}: estimated position {np.round(pos,1)}  true {np.round(c['C'],1)}  error {np.linalg.norm(pos-c['C']):.2f} mm,"
           f" orientation error {np.degrees(np.arccos(np.clip((np.trace(Rr @ c['R'].T)-1)/2,-1,1))):.3f} deg")
 cb.CALIB_FILE = cb.Path(TMP + "/calibration_synth.json")
-cb.save([1, 2], (synth.W, synth.H), 30.0, K1, D1, K2, D2, R1, t1, R2, t2,
+cb.save([1, 2], [(synth.W, synth.H)] * 2, 30.0, K1, D1, K2, D2, R1, t1, R2, t2,
         dict(rms_top=r1, rms_side=r2, rms_stereo=rs, views_top=len(views[0]), views_side=len(views[1]), views_both=n), err)
