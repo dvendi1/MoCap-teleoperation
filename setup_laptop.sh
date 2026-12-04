@@ -78,9 +78,9 @@ fi
 echo
 echo "Each terminal you need:   bash $REPO/container.sh"
 echo "then inside it:           source install/setup.bash"
-echo "  terminal 1:  ros2 run hand_teleop bridge"
-echo "  terminal 2:  ros2 run hand_teleop fake_hand      (test motion, no cameras)"
-echo "  terminal 3:  ros2 topic echo /hand/engaged"
+echo "Whole pipeline in Gazebo with a made-up hand:"
+echo "  ros2 launch hand_teleop_bringup sim.launch.py fake_hand:=true"
+echo "Lighter, without Gazebo:  ros2 launch hand_teleop_bringup sim.launch.py robot:=mock fake_hand:=true"
 if ! id -nG | grep -qw docker; then
     echo
     echo "Log out and back in once, so Docker works without sudo (WSL: close Ubuntu and open it again)."

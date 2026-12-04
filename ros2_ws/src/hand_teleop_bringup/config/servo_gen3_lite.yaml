@@ -1,0 +1,49 @@
+# MoveIt Servo settings for the Kinova Gen3 Lite (MoveIt 2 on ROS 2 Jazzy).
+# Loaded by sim.launch.py under the "moveit_servo" parameter namespace.
+
+## Outgoing commands
+publish_period: 0.01                 # 100 Hz
+max_expected_latency: 0.1
+incoming_command_timeout: 0.15       # halt if teleop_node's commands stop for this long
+command_in_type: "speed_units"       # twist commands are in m/s and rad/s
+scale:                               # upper speed limits for Cartesian commands
+  linear: 0.3
+  rotational: 1.0
+  joint: 0.5
+command_out_type: trajectory_msgs/JointTrajectory
+command_out_topic: /joint_trajectory_controller/joint_trajectory
+publish_joint_positions: true
+publish_joint_velocities: true
+publish_joint_accelerations: false
+
+## Smoothing (uses the acceleration limits from kinova_gen3_lite_moveit_config/config/joint_limits.yaml)
+use_smoothing: true
+smoothing_filter_plugin_name: "online_signal_smoothing::AccelerationLimitedPlugin"
+
+## MoveIt
+move_group_name: arm
+is_primary_planning_scene_monitor: true    # nothing else (no move_group) owns the planning scene here
+check_octomap_collisions: false
+
+## Topics
+joint_topic: /joint_states
+status_topic: ~/status
+cartesian_command_in_topic: ~/delta_twist_cmds
+joint_command_in_topic: ~/delta_joint_cmds
+pose_command_in_topic: ~/pose_target_cmds
+
+## Collisions
+check_collisions: true
+collision_check_rate: 10.0
+self_collision_proximity_threshold: 0.01
+scene_collision_proximity_threshold: 0.02
+
+## Singularities and joint limits
+# Servo measures closeness to a singularity with the Jacobian's condition number. The Gen3 Lite is a
+# small arm, so its normal working poses already score about 11-24 (MoveIt's defaults, 17 and 30, are
+# tuned for bigger arms and would slow it almost everywhere). 30 / 60 still stop well before a true
+# singularity, where the number shoots up towards infinity.
+lower_singularity_threshold: 30.0
+hard_stop_singularity_threshold: 60.0
+leaving_singularity_threshold_multiplier: 2.0
+joint_limit_margins: [0.1]

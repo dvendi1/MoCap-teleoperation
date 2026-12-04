@@ -20,6 +20,8 @@ setup(
         "console_scripts": [
             "bridge = hand_teleop.hand_pose_bridge:main",      # ros2 run hand_teleop bridge
             "fake_hand = hand_teleop.fake_hand:main",          # ros2 run hand_teleop fake_hand
+            "teleop = hand_teleop.teleop_node:main",           # ros2 run hand_teleop teleop
+            "gripper = hand_teleop.gripper_node:main",         # ros2 run hand_teleop gripper
         ],
     },
 )

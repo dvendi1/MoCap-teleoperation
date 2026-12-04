@@ -3,7 +3,7 @@
 <package format="3">
   <name>hand_teleop</name>
   <version>0.1.0</version>
-  <description>Hand-tracking controller: receives hand poses from hand_pose.py over UDP and publishes them as ROS 2 topics.</description>
+  <description>Hand-tracking controller: UDP-to-ROS bridge for hand poses, teleop node driving the Kinova Gen3 Lite through MoveIt Servo, and gripper node.</description>
   <maintainer email="todo@todo.todo">dylan</maintainer>
   <license>MIT</license>
 
@@ -11,6 +11,13 @@
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

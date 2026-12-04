@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>hand_teleop_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch files and settings that run the hand controller with the Kinova Gen3 Lite (Gazebo, mock hardware or the real arm) and MoveIt Servo.</description>
+  <maintainer email="todo@todo.todo">dylan</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>hand_teleop</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>kortex_bringup</exec_depend>
+  <exec_depend>kinova_gen3_lite_moveit_config</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>moveit_servo</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

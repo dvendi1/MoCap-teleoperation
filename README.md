@@ -6,16 +6,18 @@ cameras watch your hand, MediaPipe finds it in both pictures, and the two views 
 follows how far your hand has moved and turned.
 
 ```
-Windows PC with the cameras                           Linux laptop / lab PC (course ROS 2 Jazzy container)
-tracker/hand_pose.py  ── UDP, port 5005 ──▶  ros2 run hand_teleop bridge ──▶ /hand/pose_delta, /hand/engaged, ...
+Windows PC with the cameras         ROS 2 Jazzy (course container: WSL, Linux laptop or lab PC)
+tracker/hand_pose.py ── UDP 5005 ──▶ hand_pose_bridge ──▶ /hand/* ──▶ teleop_node ──▶ MoveIt Servo ──▶ Gen3 Lite
+   (or fake_hand.py)                                               └─▶ gripper_node ──────────────▶ gripper
 ```
 
 | Folder | What's in it |
 |---|---|
 | `tracker/` | Camera test, calibration and live tracking (runs on Windows with the cameras) |
-| `ros2_ws/src/hand_teleop/` | ROS 2 package: the UDP-to-ROS bridge, and a fake hand for testing without cameras |
+| `ros2_ws/src/hand_teleop/` | ROS 2 nodes: UDP-to-ROS bridge, teleop (arm follows the hand), gripper, fake hand |
+| `ros2_ws/src/hand_teleop_bringup/` | Launch file and settings: runs the whole pipeline with Gazebo, mock hardware or the real arm |
 | `cad/` | The all-PLA camera rig: print files, assembly, build drawing ([cad/README.md](cad/README.md)) |
-| `tests/` | Simulated cameras and hand, to test the code without hardware |
+| `tests/` | Simulated cameras, hand and arm, to test the code without hardware or ROS |
 | `setup_laptop.sh`, `container.sh` | Set up a Linux laptop with the course container, and open terminals in it |
 
 ## Windows: the cameras and tracker
@@ -92,6 +94,36 @@ then in your lab container:
 cd ~/workspaces/MoCap-teleoperation/ros2_ws && colcon build --symlink-install && source install/setup.bash
 ```
 
+## The whole pipeline in simulation
+
+Inside the container (after `source install/setup.bash`), one command starts everything: the Gen3 Lite in
+Gazebo, MoveIt Servo, the bridge, the teleop and gripper nodes, and a made-up hand:
+
+```
+ros2 launch hand_teleop_bringup sim.launch.py fake_hand:=true
+```
+
+The log should show, in order: `Moving to the home pose` (5 s), `Servo is in twist mode`,
+`ENGAGED - hand is driving`, `Engaged: the arm is following the hand`. The gripper then draws two 5 cm
+circles while turning back and forth and opening and closing, pauses when the fake hand is "lost", and
+starts again.
+
+| Variation | Command |
+|---|---|
+| Lighter: no physics, just RViz (good if Gazebo is slow in WSL) | `... sim.launch.py robot:=mock fake_hand:=true` |
+| Real tracker instead of the fake hand | `... sim.launch.py`, then `python hand_pose.py` on Windows |
+| You sit facing the robot rather than behind it | add `rig_yaw:=1.5708` |
+| The real arm (its driver started separately, as in Lab 6 part 6) | `... sim.launch.py robot:=none` |
+| Re-home the arm | `ros2 service call /teleop_node/go_home std_srvs/srv/Trigger` |
+
+Handy checks in another container terminal: `ros2 topic echo /teleop/active`,
+`ros2 topic echo /servo_node/status`, `rqt_graph`.
+
+Settings (speed, scale, workspace box, home pose, gripper range) are in
+`ros2_ws/src/hand_teleop_bringup/config/teleop.yaml`; edit and restart the launch, no rebuild needed.
+The Gen3 Lite is slow to speed up and slow down, so the arm trails a fast hand by a few centimetres
+rather than overshooting. `fake_hand --lap 4` shows that; the default 8 s per circle it follows within ~15 mm.
+
 ## ROS topics
 
 | Topic | Type | Meaning |
@@ -101,20 +133,35 @@ cd ~/workspaces/MoCap-teleoperation/ros2_ws && colcon build --symlink-install &&
 | `/hand/aperture` | `std_msgs/Float32` | Thumb-tip to index-tip distance, metres (for the gripper) |
 | `/hand/engaged` | `std_msgs/Bool` | True only while the hand is tracked, the baseline is set and messages arrive |
 | TF `hand_rig` → `hand` | | Watch the hand in RViz (fixed frame `hand_rig`) |
+| `/servo_node/delta_twist_cmds` | `geometry_msgs/TwistStamped` | teleop_node's velocity commands for MoveIt Servo |
+| `/teleop/target` | `geometry_msgs/PoseStamped` | Where the gripper is being driven (base_link frame) |
+| `/teleop/active` | `std_msgs/Bool` | True while the arm is following the hand |
+| `/gen3_lite_2f_gripper_controller/gripper_cmd` | `control_msgs/action/GripperCommand` | gripper_node's goals |
 
 Rig frame: x to your right, y away from you, z up, metres. Quaternions are (x, y, z, w). The hand's axes
 follow the Gen3 Lite `tool_frame`: z out of the "gripper" (wrist to pinch point), x along the jaws (thumb to index).
 
-**Safety:** anything that moves the arm should move it only while `/hand/engaged` is True.
+**Safety:** the arm moves only while `/hand/engaged` is True and hand messages keep arriving. teleop_node
+keeps the target inside a workspace box, limits speed and acceleration, and MoveIt Servo checks for
+collisions, joint limits and singularities. On the real arm, keep a hand near the e-stop anyway.
 
 ## Tests (no hardware needed)
 
-They simulate both cameras on the rig and a moving hand. They need `pip install cadquery vtk` on top of
-the tracker requirements. Run from the repo folder, in this order:
+Camera side: they simulate both cameras on the rig and a moving hand. They need `pip install cadquery vtk`
+on top of the tracker requirements. Run from the repo folder, in this order:
 
 ```
 python tests/test_calibrate.py      # makes the simulated calibration the others use
 python tests/test_hand_pose.py
 python tests/fake_live.py           # the whole live program, with fake cameras (add --sequential to compare)
 python tests/fake_calib_live.py
+```
+
+ROS side, without ROS: the real node code on a small stand-in for rclpy, driving a kinematic model of
+the Gen3 Lite (numpy and PyYAML only):
+
+```
+python tests/test_teleop_math.py
+python tests/test_teleop_pipeline.py            # fake hand -> bridge -> teleop -> Servo stand-in -> arm model
+python tests/test_teleop_pipeline.py --lap=4    # a hand faster than the arm can follow: must stay stable
 ```

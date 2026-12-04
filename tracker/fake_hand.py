@@ -9,7 +9,8 @@ It needs only plain Python (no ROS, no numpy), so this same file runs on Windows
 
 What it sends, over and over:
   1 s    "hold still"   - the baseline is being set (robot side: not engaged)
-  10 s   hand moving    - a 5 cm circle, 2 cm up and down, turning +/-20 deg, grip opening and closing
+  16 s   hand moving    - two 5 cm circles (one every 8 s), 2 cm up and down, turning +/-20 deg,
+                           grip opening and closing
   1 s    hand lost      - the robot side should disengage, then engage again when the hand is back
 """
 import argparse
@@ -20,7 +21,10 @@ import time
 
 HOME = (0.0, 0.0, 0.25)                                  # hand position at the baseline, rig frame, metres
 Q_HOME = (-math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5))    # hand pointing away from you (its z along rig +y)
-HOLD_S, MOVE_S, LOST_S = 1.0, 10.0, 1.0
+HOLD_S, LOST_S = 1.0, 1.0
+LAPS = 2             # circles per cycle: always whole circles, so the hand is back at the start when lost
+LAP_S = 8.0          # one circle every 8 s (--lap to change); faster asks more of the arm than it can do
+TURN_DEG = 20.0      # turning back and forth by this much (--turn)
 
 
 def qmul(a, b):
@@ -39,12 +43,13 @@ def message(t):
     if t < HOLD_S:
         return dict(t=now, valid=True, baseline_set=False, holding=True, hold_progress=t / HOLD_S,
                     abs_pos=list(HOME), abs_quat=list(Q_HOME), aperture=0.045), "holding still for baseline"
-    c = (t - HOLD_S) % (MOVE_S + LOST_S)
-    if c >= MOVE_S:
+    move_s = LAPS * LAP_S
+    c = (t - HOLD_S) % (move_s + LOST_S)
+    if c >= move_s:
         return dict(t=now, valid=False, baseline_set=True, holding=False, hold_progress=0.0), "hand lost"
-    w = 2 * math.pi * c / 4.0                                # one lap every 4 s
+    w = 2 * math.pi * c / LAP_S                              # angle around the circle
     pos = (0.05 * math.sin(w), 0.05 * (1 - math.cos(w)), 0.02 * math.sin(w / 2))
-    yaw = math.radians(20) * math.sin(w)                     # turning about rig z (up)
+    yaw = math.radians(TURN_DEG) * math.sin(w)               # turning about rig z (up)
     q = (0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2))     # rotation since the baseline
     aperture = 0.045 + 0.03 * math.sin(w * 1.5)
     msg = dict(t=now, valid=True, baseline_set=True, holding=False, hold_progress=0.0,
@@ -59,7 +64,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Send made-up hand poses, like hand_pose.py does.")
     ap.add_argument("--udp", default="127.0.0.1:5005", help="where to send (host:port)")
     ap.add_argument("--rate", type=float, default=60.0, help="messages per second")
+    ap.add_argument("--lap", type=float, default=LAP_S, help="seconds per circle (smaller = faster)")
+    ap.add_argument("--turn", type=float, default=TURN_DEG, help="how far the hand turns back and forth, degrees")
     args, _ = ap.parse_known_args(argv)                      # ignores any --ros-args
+    globals().update(LAP_S=args.lap, TURN_DEG=args.turn)
     host, port = args.udp.rsplit(":", 1)
     dest = (host, int(port))
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
