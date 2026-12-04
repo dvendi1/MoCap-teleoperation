@@ -62,7 +62,12 @@ def on_twist(m):
     arm.servo_twist(W.t_ns * 1e-9, v, w)
 
 
+JTC_ACTIVE_AT = 2.0          # like the real controller: commands before it is switched on are dropped
+
+
 def on_traj(m):
+    if W.t_ns * 1e-9 < JTC_ACTIVE_AT:
+        return
     pt = m.points[-1]
     arm.start_trajectory(W.t_ns * 1e-9, pt.positions, pt.time_from_start.sec + pt.time_from_start.nanosec * 1e-9)
 
@@ -141,9 +146,11 @@ def at(t):
 print(f"\nPipeline: fake hand ({LAP:.0f} s per lap) -> bridge -> teleop_node -> Servo stand-in -> Gen3 Lite model")
 q_home = np.array(rosfake.PARAMS["teleop_node"]["home_positions"])
 lines = [l[2] for l in teleop.get_logger().lines]
-check("homing trajectory sent and reached",
-      any("Moving to the home pose" in l for l in lines) and np.allclose(P[at(6.5)], sim.fk(q_home)[0][:3, 3], atol=0.003),
-      f"tool at {np.round(P[at(6.5)], 3)} m")
+sends = sum("Moving to the home pose" in l for l in lines)
+first_on = next(t for t, *_, a in log if a)                    # first moment the arm follows the hand
+check("homing resent when the controller ignored it; at home before following the hand",
+      sends >= 2 and any("didn't respond" in l for l in lines) and np.allclose(P[at(first_on)], sim.fk(q_home)[0][:3, 3], atol=0.003),
+      f"{sends} home commands, tool at {np.round(P[at(first_on)], 3)} m when following starts at {first_on:.2f} s")
 check("Servo switched to twist mode", any("Servo is in twist mode" in l for l in lines))
 frames = {f for _, f, _, _ in twists}
 check("twists are in base_link", frames == {"base_link"}, str(frames))

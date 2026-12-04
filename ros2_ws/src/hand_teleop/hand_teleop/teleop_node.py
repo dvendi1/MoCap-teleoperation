@@ -95,7 +95,7 @@ class TeleopNode(Node):
         self.delta_time = None
         self.joints = None
         self.state = "homing" if self.home_on_start else "servo_setup"
-        self.home_until = None
+        self.home_until = self.home_sent = self.home_q0 = None
         self.servo_requests = None
         self.last_status = None
         self.last_target_pub = self.now()
@@ -145,9 +145,16 @@ class TeleopNode(Node):
 
     # ---------------------------------------------------------------- start-up steps
     def do_homing(self):
+        """Move to the home pose, and make sure the arm really goes there. The trajectory controller
+        subscribes to its command topic before it is switched on and drops anything it gets in between,
+        so if the arm hasn't started moving shortly after a command, the command is sent again."""
+        if self.joints is None or self.pub_traj.get_subscription_count() == 0:
+            return self.wait_log("Waiting for the arm (joint states and its trajectory controller)...")
+        home = np.array(self.home)
+        off = float(np.max(np.abs(self.joints - home)))
         if self.home_until is None:
-            if self.joints is None or self.pub_traj.get_subscription_count() == 0:
-                return self.wait_log("Waiting for the arm (joint states and its trajectory controller)...")
+            if off < 0.02:                                     # already there
+                return self.finish_homing()
             traj = JointTrajectory()
             traj.joint_names = self.joint_names
             point = JointTrajectoryPoint(positions=self.home, velocities=[0.0] * len(self.home))
@@ -155,15 +162,24 @@ class TeleopNode(Node):
             point.time_from_start = DurationMsg(sec=secs, nanosec=int((self.home_duration - secs) * 1e9))
             traj.points = [point]
             self.pub_traj.publish(traj)
+            self.home_sent, self.home_q0 = self.now(), self.joints.copy()
             self.home_until = self.now() + Duration(seconds=self.home_duration + 1.0)
             self.get_logger().info(f"Moving to the home pose ({self.home_duration:.0f} s)...")
             return
-        if self.now() < self.home_until:
+        waited = (self.now() - self.home_sent).nanoseconds * 1e-9
+        moved = float(np.max(np.abs(self.joints - self.home_q0)))
+        if waited > 1.5 and moved < 0.01 and off > 0.05:
+            self.get_logger().warn("The arm didn't respond to the home command (its controller may still be "
+                                   "starting up). Sending it again.")
+            self.home_until = None
             return
-        if self.joints is not None:
-            err = float(np.max(np.abs(self.joints - np.array(self.home))))
-            if err > 0.1:
-                self.get_logger().warn(f"Home pose not quite reached (worst joint off by {np.degrees(err):.0f} deg).")
+        if self.now() < self.home_until and off > 0.01:
+            return
+        if off > 0.1:
+            self.get_logger().warn(f"Home pose not quite reached (worst joint off by {np.degrees(off):.0f} deg).")
+        self.finish_homing()
+
+    def finish_homing(self):
         self.state = "servo_setup" if self.servo_requests is None else "ready"
         if self.state == "ready":
             self.get_logger().info("At home. Following the hand again when it engages.")
