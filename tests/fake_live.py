@@ -65,7 +65,7 @@ def rx():
             if time.monotonic() - start > 8: break
 th = threading.Thread(target=rx, daemon=True); th.start()
 args = argparse.Namespace(calib=TMP + "/calibration_synth.json", frame="palm", udp="127.0.0.1:5055", no_udp=False,
-                          log=TMP + "/pose_log.csv", top=None, side=None, sequential=SEQ)
+                          log=TMP + "/pose_log.csv", top=None, side=None, sequential=SEQ, max_error=15.0)
 views = []
 _orig_draw = hp.draw_screen
 hp.draw_screen = lambda v, *a: (views.append(v), _orig_draw(v, *a))[1]

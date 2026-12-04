@@ -46,7 +46,8 @@ import numpy as np
 FOLDER = Path(__file__).resolve().parent
 WRIST, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, PINKY_MCP = 0, 4, 5, 8, 9, 17
 KEY_POINTS = [WRIST, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, PINKY_MCP]
-MAX_REPROJ_PX = 15.0          # a point whose two views disagree by more than this is rejected
+MAX_REPROJ_PX = 15.0          # default for --max-error: a point whose two views disagree by more is rejected
+POINT_NAMES = {0: "wrist", 4: "thumb tip", 5: "index knuckle", 8: "index tip", 9: "middle knuckle", 17: "pinky knuckle"}
 MAX_SYNC_S = 0.040            # pictures from the two cameras must be this close in time
 HOLD_S, HOLD_MM, HOLD_DEG = 1.0, 6.0, 4.0   # baseline: 1 s with < 6 mm and < 4 deg of movement
 
@@ -270,8 +271,10 @@ class HandPipeline:
     so searching both pictures takes about as long as searching one.
     The window (main thread) only draws `self.view`, the newest results."""
 
-    def __init__(self, readers, landmarkers, calib, tracker, sock=None, dest=None, log=None, parallel=True):
+    def __init__(self, readers, landmarkers, calib, tracker, sock=None, dest=None, log=None, parallel=True,
+                 max_error=MAX_REPROJ_PX):
         import mediapipe as mp
+        self.max_error = max_error
         self.mp = mp
         self.readers, self.landmarkers, self.calib, self.tracker = readers, landmarkers, calib, tracker
         self.sock, self.dest, self.log = sock, dest, log
@@ -344,11 +347,12 @@ class HandPipeline:
             (a, _), (b, _) = found
             t1, t2 = grabbed[0][2], grabbed[1][2]
             t, skew = max(t1, t2), abs(t1 - t2)
-            err, points = None, None
+            err, worst, points = None, None, None
             if a is not None and b is not None and skew < MAX_SYNC_S:
                 X, e = self.calib.triangulate(a, b)
-                err = float(e[KEY_POINTS].max())
-                if err < MAX_REPROJ_PX:
+                worst = max(KEY_POINTS, key=lambda k: e[k])
+                err = float(e[worst])
+                if err < self.max_error:
                     points = {k: X[k] for k in KEY_POINTS}
             out = self.tracker.update(t, points)
             if self.sock:
@@ -359,6 +363,7 @@ class HandPipeline:
             rate_t.append(time.monotonic())
             rate = (len(rate_t) - 1) / (rate_t[-1] - rate_t[0]) if len(rate_t) > 2 else 0.0
             self.view = dict(frames=[g[0] for g in grabbed], hands=[h for _, h in found], out=out, err=err,
+                             worst=POINT_NAMES.get(worst, ""), max_error=self.max_error,
                              skew=skew, search_ms=search_ms, rate=rate, mode=self.tracker.mode)
 
 
@@ -398,11 +403,12 @@ def draw_screen(view, parallel, draw_hand, text):
                   f"Quaternion (x, y, z, w): {q[0]:+.3f} {q[1]:+.3f} {q[2]:+.3f} {q[3]:+.3f}"
                   f"        Grip opening: {out['aperture'] * 1000:5.1f} mm"]
     if view is not None:
-        q_txt = f"{view['err']:.1f} px" if view["err"] is not None else "--"
-        lines.append(f"Updates {view['rate']:4.0f}/s    worst point mismatch {q_txt}    "
-                     f"camera time gap {view['skew'] * 1000:.0f} ms    orientation: {view['mode']} (F to switch)")
+        q_txt = (f"{view['err']:.1f} px ({view['worst']}; limit {view['max_error']:.0f})"
+                 if view["err"] is not None else "--")
+        lines.append(f"Worst point mismatch {q_txt}    camera time gap {view['skew'] * 1000:.0f} ms")
         how = "both cameras at once" if parallel else "one camera after the other"
-        lines.append(f"Hand search {view['search_ms']:4.1f} ms per pair of pictures ({how})")
+        lines.append(f"Updates {view['rate']:4.0f}/s    hand search {view['search_ms']:4.1f} ms per pair ({how})"
+                     f"    orientation: {view['mode']} (F to switch)")
     for k, s in enumerate(lines):
         cv2.putText(panel, s, (15, 75 + 22 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (235, 235, 235), 1, cv2.LINE_AA)
     return np.vstack([screen, panel])
@@ -437,7 +443,7 @@ def run(args):
           + (f"Sending UDP to {dest[0]}:{dest[1]}" if sock else "UDP off"))
     pipe = None
     try:
-        pipe = HandPipeline(readers, landmarkers, calib, tracker, sock, dest, log, parallel)
+        pipe = HandPipeline(readers, landmarkers, calib, tracker, sock, dest, log, parallel, args.max_error)
         cv2.namedWindow("hand pose", cv2.WINDOW_NORMAL)
         cv2.imshow("hand pose", draw_screen(None, parallel, draw_hand, text))
         shown, last_draw = None, 0.0
@@ -483,6 +489,8 @@ def main():
     ap.add_argument("--log", help="also save poses to this CSV file")
     ap.add_argument("--top", type=int, help="override the TOP camera number")
     ap.add_argument("--side", type=int, help="override the SIDE camera number")
+    ap.add_argument("--max-error", type=float, default=MAX_REPROJ_PX,
+                    help="largest allowed disagreement between the two cameras, in pixels (default 15)")
     ap.add_argument("--sequential", action="store_true",
                     help="search the two pictures one after the other instead of at the same time (to compare)")
     args = ap.parse_args()
